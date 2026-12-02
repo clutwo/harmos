@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -68,6 +69,7 @@ func browserSession(ctx context.Context, base string, accept func(secret.Secret)
 		return secret.Secret{}, err
 	}
 	defer func() { _ = os.RemoveAll(profile) }()
+	seedProfile(bin, profile)
 
 	ctx, cancel := context.WithTimeout(ctx, BrowserLoginTimeout)
 	defer cancel()
@@ -194,6 +196,70 @@ func cdpCall(ctx context.Context, conn *websocket.Conn, id int, method string, o
 		}
 		return json.Unmarshal(r.Result, out)
 	}
+}
+
+// seedProfile copies the cookie store of the user's own browser profile into
+// the throwaway one, so the IdP session (SSO) carries over and the user is not
+// asked to sign in from scratch. The running browser cannot be driven instead:
+// Chromium refuses remote debugging on its default profile. Best effort: when
+// nothing is found, or the copy cannot be decrypted, the login page appears.
+func seedProfile(bin, dst string) {
+	src := userDataDir(bin)
+	if src == "" {
+		return
+	}
+	var ls struct {
+		Profile struct {
+			LastUsed string `json:"last_used"`
+		} `json:"profile"`
+	}
+	if b, err := os.ReadFile(filepath.Join(src, "Local State")); err == nil {
+		_ = json.Unmarshal(b, &ls)
+	}
+	name := ls.Profile.LastUsed
+	if name == "" || filepath.Base(name) != name {
+		name = "Default"
+	}
+	// Local State holds the cookie encryption key on Windows; the cookie DB
+	// is Default/Cookies on older builds and Default/Network/Cookies on newer.
+	for _, f := range []string{
+		"Local State",
+		filepath.Join(name, "Cookies"), filepath.Join(name, "Cookies-journal"),
+		filepath.Join(name, "Network", "Cookies"), filepath.Join(name, "Network", "Cookies-journal"),
+	} {
+		b, err := os.ReadFile(filepath.Join(src, f))
+		if err != nil {
+			continue
+		}
+		out := filepath.Join(dst, f)
+		if os.MkdirAll(filepath.Dir(out), 0o700) == nil {
+			_ = os.WriteFile(out, b, 0o600)
+		}
+	}
+}
+
+// userDataDir is the default user data directory of the browser bin, or "".
+func userDataDir(bin string) string {
+	b := strings.ToLower(filepath.Base(bin))
+	vendor := map[bool]string{true: "edge", false: "chrome"}[strings.Contains(b, "edge")]
+	if strings.Contains(b, "chromium") {
+		vendor = "chromium"
+	}
+	home, _ := os.UserHomeDir()
+	cfg, _ := os.UserConfigDir() // ~/.config, ~/Library/Application Support, %AppData%
+	dirs := map[string]map[string]string{
+		"linux":   {"edge": filepath.Join(cfg, "microsoft-edge"), "chrome": filepath.Join(cfg, "google-chrome"), "chromium": filepath.Join(cfg, "chromium")},
+		"darwin":  {"edge": filepath.Join(cfg, "Microsoft Edge"), "chrome": filepath.Join(cfg, "Google", "Chrome"), "chromium": filepath.Join(cfg, "Chromium")},
+		"windows": {"edge": filepath.Join(home, "AppData", "Local", "Microsoft", "Edge", "User Data"), "chrome": filepath.Join(home, "AppData", "Local", "Google", "Chrome", "User Data"), "chromium": filepath.Join(home, "AppData", "Local", "Chromium", "User Data")},
+	}
+	d := dirs[runtime.GOOS][vendor]
+	if d == "" || home == "" {
+		return ""
+	}
+	if _, err := os.Stat(d); err != nil {
+		return ""
+	}
+	return d
 }
 
 // findBrowser returns HARMOS_BROWSER, or the first Chromium-based browser found.

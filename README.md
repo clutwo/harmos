@@ -139,6 +139,12 @@ the server's session cookie over the DevTools protocol, closes the browser and
 deletes the profile. The session goes to the OS keyring and is reused until the
 server expires it; then the browser opens again. Firefox is not supported.
 
+To spare you the IdP login, the throwaway profile starts with a copy of the
+cookie store of that browser's last-used profile, so an existing SSO session
+carries over and the window usually closes by itself. The copy is deleted with
+the profile. Where the browser cannot decrypt the copy (e.g. app-bound cookie
+encryption on Windows), you simply sign in as usual.
+
 ## Usage
 
 ### TUI
