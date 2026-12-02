@@ -228,6 +228,10 @@ func syncCache(ctx context.Context, c *pleasant.Client, p config.Source, master 
 
 	emitf(out, "  synced %d entries, %d folders, %d attachments → %s (expiry %s)\n",
 		res.Entries, res.Folders, res.Attachments, p.Cache, res.Expiry)
+	if res.Online {
+		emitf(out, "  online: offline access is off for this account, so passwords stay on the\n"+
+			"  server and are fetched (audited) each time one is copied or revealed\n")
+	}
 	return nil
 }
 

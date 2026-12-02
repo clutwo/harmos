@@ -35,6 +35,10 @@ const (
 	MetaSourceURL = "harmos.SourceURL"
 	MetaFetchedAt = "harmos.FetchedAt"
 	MetaExpiry    = "harmos.Expiry"
+	// MetaMode is "online" when the cache was built from the folder tree
+	// instead of the offline package: it holds no passwords, and each one is
+	// fetched from the server when it is needed. Absent means offline.
+	MetaMode = "harmos.Mode"
 )
 
 // Cache KDF cost (spec §14). gokeepasslib's default is a weak 1 MiB / 2 rounds;
@@ -63,6 +67,7 @@ type Result struct {
 	Folders     int
 	Entries     int
 	Attachments int
+	Online      bool // built from the tree: passwords stay on the server
 }
 
 // Map turns an OfflinePackage zip (a JSON manifest plus attachment blobs named
@@ -99,15 +104,37 @@ func Map(zr *zip.Reader, meta Meta) (*Result, error) {
 		gokeepasslib.CustomData{Key: MetaExpiry, Value: pkg.Expiry},
 	)
 
-	m := &mapper{db: db, files: files}
-	root := m.folder(pkg.Root)
-	db.Content.Root = &gokeepasslib.RootData{Groups: []gokeepasslib.Group{root}}
+	return mapRoot(db, pkg.Root, pkg.Expiry, files)
+}
+
+// MapTree turns the online folder tree into a cache with no passwords in it:
+// those stay on the server and are fetched one at a time (Client.Password).
+// The cache is marked MetaMode=online so the reader knows to ask for them.
+// shortcut: attachments are left out (their bytes need a call per file); fetch
+// them on demand like passwords if anyone needs them.
+func MapTree(root Folder, meta Meta) (*Result, error) {
+	db := gokeepasslib.NewDatabase(gokeepasslib.WithDatabaseKDBXVersion40())
+	db.Content.Meta.DatabaseName = "harmos cache"
+	db.Content.Meta.CustomData = append(db.Content.Meta.CustomData,
+		gokeepasslib.CustomData{Key: MetaSourceURL, Value: meta.SourceURL},
+		gokeepasslib.CustomData{Key: MetaFetchedAt, Value: meta.FetchedAt.UTC().Format(time.RFC3339)},
+		gokeepasslib.CustomData{Key: MetaMode, Value: "online"},
+	)
+	return mapRoot(db, root, "", nil)
+}
+
+// mapRoot fills db from root. files nil means online: no passwords, no
+// attachments.
+func mapRoot(db *gokeepasslib.Database, root Folder, expiry string, files map[string]*zip.File) (*Result, error) {
+	m := &mapper{db: db, files: files, online: files == nil}
+	g := m.folder(root)
+	db.Content.Root = &gokeepasslib.RootData{Groups: []gokeepasslib.Group{g}}
 	if m.err != nil {
 		return nil, m.err
 	}
 	return &Result{
 		DB:          db,
-		Expiry:      pkg.Expiry,
+		Expiry:      expiry,
 		Folders:     m.folders,
 		Entries:     m.entries,
 		Attachments: m.attachments,
@@ -183,6 +210,7 @@ func PackageExpired(expiry string, now time.Time) bool {
 type mapper struct {
 	db                            *gokeepasslib.Database
 	files                         map[string]*zip.File
+	online                        bool
 	folders, entries, attachments int
 	err                           error
 }
@@ -208,7 +236,7 @@ func (m *mapper) entry(cr Credential) gokeepasslib.Entry {
 	e.Values = append(e.Values,
 		val("Title", cr.Name),
 		val("UserName", cr.Username),
-		pval("Password", cr.Password),
+		pval("Password", cr.Password), // always empty in the online tree
 		val("URL", cr.Url),
 		val("Notes", cr.Notes),
 		val(fieldServerID, cr.Id),
@@ -245,6 +273,9 @@ func (m *mapper) entry(cr Credential) gokeepasslib.Entry {
 	}
 
 	for _, a := range cr.Attachments {
+		if m.online {
+			break
+		}
 		f, ok := m.files[a.AttachmentId]
 		if !ok {
 			m.setErr(fmt.Errorf("attachment %s (%s) missing from package", a.AttachmentId, a.FileName))

@@ -116,7 +116,11 @@ screen that walks you through adding your first source.
 - **Cache** — a Pleasant source is read through a local **KDBX4 cache** that
   `harmos sync` writes from the server's offline package. Reads are always
   against the cache, so browsing is instant and works offline; `sync` is the
-  only moment harmos talks to the server, and it is always explicit.
+  only moment harmos talks to the server, and it is always explicit. When the
+  server has offline packages off, or a readable folder may not go offline,
+  `sync` writes an **online** cache instead: the whole tree without passwords,
+  and each password is fetched from the server (and audited there) when it is
+  copied or revealed.
 - **Master password** — one password unlocks every Pleasant cache. It comes from
   the `HARMOS_MASTER` environment variable, the OS keyring (if you saved it), or
   an interactive prompt — never the config file.
@@ -221,7 +225,8 @@ Short flags: `-n` length, `-c` count, `-x` exclude, `-a` no-ambiguous,
 `-e` one-each, `-y` copy, and `-L/-U/-D/-S` to drop lower/upper/digit/symbol.
 
 **`harmos sync [source]`** — pull each Pleasant source's offline package into its
-cache (kdbx sources are skipped).
+cache (kdbx sources are skipped), or its password-less folder tree when offline
+access is off (see Concepts, Cache).
 
 ```sh
 harmos sync                    # every Pleasant source
@@ -398,6 +403,8 @@ Not yet audited. The design:
   A cache copied off the machine therefore cannot be opened with the master
   alone. You can verify it after a sync: `ls -l ~/.config/harmos/*.key`.
 - **Explicit sync** — harmos talks to the server only during `harmos sync`, never
-  on a timer or in the background, and honors the offline package's expiry.
+  on a timer or in the background, and honors the offline package's expiry. The
+  one exception is an online cache: copying or revealing a password fetches
+  that one password, which the server audits like a view in its web UI.
 
 Report issues per `SECURITY.md`. Licensed MIT — see `LICENSE`.

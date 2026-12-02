@@ -107,6 +107,56 @@ func fakeServer(t *testing.T, offlineAvailable bool) *httptest.Server {
 		_, _ = w.Write(zipBytes)
 	})
 
+	// The online tree: the manifest's root with passwords blanked, the way the
+	// server sends it. offlineAvailable=false also denies offline per folder.
+	raw, err := os.ReadFile("testdata/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pkg Package
+	if err := json.Unmarshal(raw, &pkg); err != nil {
+		t.Fatal(err)
+	}
+	passwords := map[string]string{}
+	var blank func(f *Folder)
+	blank = func(f *Folder) {
+		no := false
+		if !offlineAvailable {
+			f.HasViewOfflineAccess = &no
+		}
+		for i := range f.Credentials {
+			passwords[f.Credentials[i].Id] = f.Credentials[i].Password
+			f.Credentials[i].Password = ""
+		}
+		for i := range f.Children {
+			blank(&f.Children[i])
+		}
+	}
+	blank(&pkg.Root)
+	tree, _ := json.Marshal(pkg.Root)
+	mux.HandleFunc("/api/v6/rest/folders/root", func(w http.ResponseWriter, r *http.Request) {
+		if requireAuth(w, r) {
+			_, _ = w.Write([]byte(`"` + pkg.Root.Id + `"`))
+		}
+	})
+	mux.HandleFunc("/api/v6/rest/folders/"+pkg.Root.Id, func(w http.ResponseWriter, r *http.Request) {
+		if requireAuth(w, r) {
+			_, _ = w.Write(tree)
+		}
+	})
+	mux.HandleFunc("/api/v6/rest/credentials/{id}/password", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAuth(w, r) {
+			return
+		}
+		pw, ok := passwords[r.PathValue("id")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		b, _ := json.Marshal(pw)
+		_, _ = w.Write(b)
+	})
+
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv

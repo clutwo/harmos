@@ -56,6 +56,10 @@ type Entry struct {
 	URL      string
 	Tags     []string
 	Password secret.Secret
+	// RemoteID is set when the password is not in the file but on the server
+	// the file was synced from (a cache marked harmos.Mode=online): the
+	// server's id for the entry, to fetch the password by. "" otherwise.
+	RemoteID string
 	TOTP     string  // the otpauth:// URI from the "otp" field, if any
 	Notes    string  // the free-form Notes field, if any
 	Custom   []Field // extra string fields beyond the standard ones
@@ -188,6 +192,7 @@ func entryFrom(db *gokeepasslib.Database, e *gokeepasslib.Entry, source, id, gro
 		URL:      oneline(e.GetContent("URL")),
 		Tags:     splitTags(e.Tags),
 		Password: secret.New(e.GetPassword()),
+		RemoteID: remoteID(db, e),
 		TOTP:     oneline(e.GetContent("otp")),
 		Notes:    multiline(e.GetContent("Notes")),
 		Custom:   customFields(e),
@@ -196,6 +201,19 @@ func entryFrom(db *gokeepasslib.Database, e *gokeepasslib.Entry, source, id, gro
 		Expiry:   expiryOf(e.Times),
 		Files:    attachments(db, e),
 	}
+}
+
+// remoteID is the entry's pps.Id when db is an online cache, else "".
+func remoteID(db *gokeepasslib.Database, e *gokeepasslib.Entry) string {
+	if db.Content == nil || db.Content.Meta == nil {
+		return ""
+	}
+	for _, cd := range db.Content.Meta.CustomData {
+		if cd.Key == "harmos.Mode" && cd.Value == "online" {
+			return e.GetContent("pps.Id")
+		}
+	}
+	return ""
 }
 
 // oneline flattens a display string to a single line: control characters

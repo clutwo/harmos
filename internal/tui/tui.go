@@ -8,6 +8,7 @@
 package tui
 
 import (
+	"context"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -22,6 +23,7 @@ import (
 	"github.com/pottom/harmos/internal/search"
 	"github.com/pottom/harmos/internal/secret"
 	"github.com/pottom/harmos/internal/session"
+	"github.com/pottom/harmos/internal/source/pleasant"
 	"github.com/pottom/harmos/internal/updater"
 	"github.com/pottom/harmos/internal/vault"
 	"github.com/pottom/harmos/internal/version"
@@ -168,6 +170,11 @@ type Model struct {
 	// not exist on disk yet still has to resolve to a path.
 	viewEntries []vault.Entry
 	viewFolders []vault.Folder
+
+	// fetched holds passwords fetched from the server for online-cache entries
+	// (Entry.RemoteID), by entry ID, for this run only: each fetch is audited
+	// server-side, so the same entry is fetched once. Never written anywhere.
+	fetched map[string]secret.Secret
 
 	timeout    time.Duration
 	copied     string
@@ -536,9 +543,73 @@ func (m *Model) copySel(what string) tea.Cmd {
 		}
 		val, what = k.Code(time.Now()), "TOTP"
 	default:
-		val, what = e.Password.Reveal(), "password"
+		if m.needsFetch(e) {
+			return m.fetchPassword(*e, "copy")
+		}
+		val, what = m.password(e).Reveal(), "password"
 	}
 	return m.copyString(val, what, e.Source+" · "+e.Path)
+}
+
+// password is e's password: the stored one, or the one fetched for it.
+func (m Model) password(e *vault.Entry) secret.Secret {
+	if e.RemoteID != "" {
+		return m.fetched[e.ID]
+	}
+	return e.Password
+}
+
+// needsFetch reports whether e's password is on the server and not fetched yet.
+func (m Model) needsFetch(e *vault.Entry) bool {
+	_, ok := m.fetched[e.ID]
+	return e.RemoteID != "" && !ok
+}
+
+// pwFetchedMsg carries a password fetched from the server; then says what to
+// do with it ("copy" or "reveal").
+type pwFetchedMsg struct {
+	id, then string
+	pw       secret.Secret
+	err      error
+}
+
+// fetchPassword fetches e's password from the server off the update loop.
+func (m *Model) fetchPassword(e vault.Entry, then string) tea.Cmd {
+	m.flash = "fetching the password from " + e.Source + "…"
+	path := m.configPath
+	return func() tea.Msg {
+		cfg, err := config.Load(path)
+		if err != nil {
+			return pwFetchedMsg{id: e.ID, then: then, err: err}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), pleasant.BrowserLoginTimeout+30*time.Second)
+		defer cancel()
+		pw, err := session.Password(ctx, cfg, e, nil)
+		return pwFetchedMsg{id: e.ID, then: then, pw: pw, err: err}
+	}
+}
+
+// onPwFetched stores a fetched password and finishes the copy or reveal, if the
+// entry is still the selected one.
+func (m Model) onPwFetched(msg pwFetchedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.flash = "could not fetch the password: " + msg.err.Error()
+		return m, nil
+	}
+	if m.fetched == nil {
+		m.fetched = map[string]secret.Secret{}
+	}
+	m.fetched[msg.id] = msg.pw
+	m.flash = ""
+	e := m.selEntry()
+	if e == nil || e.ID != msg.id {
+		return m, nil
+	}
+	if msg.then == "reveal" {
+		m.reveal = true
+		return m, nil
+	}
+	return m, m.copySel("password")
 }
 
 // copyString copies val to the concealed clipboard and starts (or refreshes) the
@@ -616,6 +687,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case unlockDoneMsg:
 		return m.onUnlockDone(msg)
+
+	case pwFetchedMsg:
+		return m.onPwFetched(msg)
 
 	case syncProgressMsg:
 		m.syncPhase = msg.phase
@@ -879,6 +953,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.detailScroll = clampScroll(m.detailScroll+(vis-1), len(m.detailLines(e, w)), vis)
 				}
 			case "ctrl+r":
+				if e := m.selEntry(); !m.reveal && e != nil && m.needsFetch(e) {
+					return m, m.fetchPassword(*e, "reveal")
+				}
 				m.reveal = !m.reveal
 			case "s":
 				if e := m.selEntry(); e != nil && len(e.Files) > 0 {

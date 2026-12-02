@@ -56,6 +56,7 @@ type Credential struct {
 	Attachments []Attachment
 
 	HasViewEntryContentsAccess bool
+	HasViewEntryPasswordAccess bool // online tree only; the offline package omits it
 }
 
 // Folder is a group in the tree.
@@ -73,6 +74,9 @@ type Folder struct {
 	CustomApplicationFields map[string]any
 
 	HasViewEntryContentsAccess bool
+	// HasViewOfflineAccess says whether the folder may go into an offline
+	// package; nil when the server does not send it (older servers), read as yes.
+	HasViewOfflineAccess *bool
 
 	Children    []Folder
 	Credentials []Credential

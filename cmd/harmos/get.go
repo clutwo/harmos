@@ -14,6 +14,8 @@ import (
 	"github.com/pottom/harmos/internal/config"
 	"github.com/pottom/harmos/internal/otp"
 	"github.com/pottom/harmos/internal/search"
+	"github.com/pottom/harmos/internal/session"
+	"github.com/pottom/harmos/internal/source/pleasant"
 	"github.com/pottom/harmos/internal/vault"
 )
 
@@ -112,11 +114,17 @@ func emitEntry(e vault.Entry, ref string, doCopy, showOTP, quiet bool, cfg *conf
 	if showOTP {
 		return emitOTP(e, ref, doCopy, quiet, cfg.ClipboardTimeout.Duration, out)
 	}
+	pw, err := session.Password(context.Background(), cfg, e, func() {
+		fmt.Fprintf(os.Stderr, "sign in in the browser window (waiting up to %s)…\n", pleasant.BrowserLoginTimeout)
+	})
+	if err != nil {
+		return fmt.Errorf("fetch password from %s: %w", e.Source, err)
+	}
 	if doCopy {
-		return copyConcealed([]byte(e.Password.Reveal()), e.Source+" · "+e.Path, quiet, cfg.ClipboardTimeout.Duration)
+		return copyConcealed([]byte(pw.Reveal()), e.Source+" · "+e.Path, quiet, cfg.ClipboardTimeout.Duration)
 	}
 	// password → stdout, provenance → stderr, so pw=$(harmos get …) is clean.
-	emitf(out, "%s\n", e.Password.Reveal())
+	emitf(out, "%s\n", pw.Reveal())
 	if !quiet {
 		fmt.Fprintf(os.Stderr, "%s · %s · %s\n", e.Source, e.Path, e.Username)
 	}

@@ -1195,7 +1195,7 @@ func (m Model) detailLines(e *vault.Entry, w int) []string {
 
 	pwVal, pwSt, pwKey := strings.Repeat("•", 12), theme.Acc, "ctrl+r"
 	if m.reveal {
-		pwVal, pwSt, pwKey = e.Password.Reveal(), theme.Hi, "ctrl+r"
+		pwVal, pwSt, pwKey = m.password(e).Reveal(), theme.Hi, "ctrl+r"
 	}
 
 	b := []string{""}

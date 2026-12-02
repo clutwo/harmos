@@ -98,8 +98,12 @@ func (m Model) startSync(p config.Source) (Model, tea.Cmd) {
 		if err != nil {
 			return syncDoneMsg{err: err}
 		}
-		return syncDoneMsg{summary: fmt.Sprintf("synced %s: %d entries, %d folders, %d attachments",
-			p.Name, res.Entries, res.Folders, res.Attachments)}
+		sum := fmt.Sprintf("synced %s: %d entries, %d folders, %d attachments",
+			p.Name, res.Entries, res.Folders, res.Attachments)
+		if res.Online {
+			sum += " · online: passwords are fetched from the server when used"
+		}
+		return syncDoneMsg{summary: sum}
 	}
 	return m, tea.Batch(run, listenSync(ch))
 }

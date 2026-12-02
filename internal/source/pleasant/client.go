@@ -192,6 +192,34 @@ func (c *Client) OfflinePackage(ctx context.Context, comment string, w io.Writer
 	return n, err
 }
 
+// treeDepth is the recurseLevel asked for. The server returns the whole tree
+// for any level past its real depth (8 on the vault this was measured on).
+const treeDepth = 100
+
+// RootFolder returns the root folder, with depth levels of children (0 = the
+// root alone). Passwords are always empty in it; see Password.
+func (c *Client) RootFolder(ctx context.Context, depth int) (Folder, error) {
+	var id string
+	if err := c.getJSON(ctx, "folders/root", &id); err != nil {
+		return Folder{}, err
+	}
+	var f Folder
+	err := c.getJSON(ctx, fmt.Sprintf("folders/%s?recurseLevel=%d", url.PathEscape(id), depth), &f)
+	return f, err
+}
+
+// Password fetches one entry's password. The server audits every call, the
+// same as viewing it in the web UI.
+// shortcut: no comment is sent, so an entry whose folder requires a comment on
+// view (AskForCommentOnViewPassword) fails; add a comment prompt when one does.
+func (c *Client) Password(ctx context.Context, id string) (secret.Secret, error) {
+	var pw string
+	if err := c.getJSON(ctx, "credentials/"+url.PathEscape(id)+"/password", &pw); err != nil {
+		return secret.Secret{}, err
+	}
+	return secret.New(pw), nil
+}
+
 // getJSON does an authenticated GET on an API path and decodes JSON into out.
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	if !c.loggedIn() {

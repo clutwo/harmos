@@ -32,6 +32,10 @@ type SyncOptions struct {
 // package Expiry (spec §9), maps it, and writes the cache atomically (temp file
 // then rename) so a failed sync never leaves a half-written cache. It is an
 // explicit, user-initiated action — never a timer.
+//
+// When offline packages are off, or some readable folder may not go offline,
+// it writes an online cache from the folder tree instead (MapTree): everything
+// but the passwords, which are then fetched one at a time when used.
 func Sync(ctx context.Context, c *Client, sourceURL string, opt SyncOptions) (*Result, error) {
 	if opt.Now.IsZero() {
 		opt.Now = time.Now()
@@ -54,13 +58,30 @@ func Sync(ctx context.Context, c *Client, sourceURL string, opt SyncOptions) (*R
 	if err != nil {
 		return nil, err
 	}
-	if !available {
-		return nil, fmt.Errorf("offline packages are disabled on the server (IsOfflineAvailable=false)")
+	// The tree is small (no passwords) and says per folder whether it may go
+	// offline; the server-wide switch alone does not.
+	root, err := c.RootFolder(ctx, treeDepth)
+	if err != nil {
+		return nil, err
 	}
 
 	dir := filepath.Dir(opt.CachePath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
+	}
+
+	if !available || !offlineEverywhere(root) {
+		phase("building cache (online: passwords stay on the server)")
+		res, err := MapTree(root, Meta{SourceURL: sourceURL, FetchedAt: opt.Now})
+		if err != nil {
+			return nil, err
+		}
+		res.Online = true
+		phase("writing cache")
+		if err := Write(res.DB, opt.CachePath, opt.Master, opt.Keyfile); err != nil {
+			return nil, err
+		}
+		return res, nil
 	}
 
 	// The package is every password on the server, in the clear. It used to be
@@ -99,6 +120,21 @@ func Sync(ctx context.Context, c *Client, sourceURL string, opt SyncOptions) (*R
 		return nil, err
 	}
 	return res, nil
+}
+
+// offlineEverywhere reports whether every folder the user can read may go into
+// the offline package. One that may not would be missing from it, so the whole
+// source goes online instead: a complete tree beats local passwords.
+func offlineEverywhere(f Folder) bool {
+	if f.HasViewEntryContentsAccess && f.HasViewOfflineAccess != nil && !*f.HasViewOfflineAccess {
+		return false
+	}
+	for _, ch := range f.Children {
+		if !offlineEverywhere(ch) {
+			return false
+		}
+	}
+	return true
 }
 
 // fetchPackage downloads the offline package into memory.

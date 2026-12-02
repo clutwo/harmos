@@ -64,18 +64,53 @@ func TestSyncProducesOpenableCache(t *testing.T) {
 	}
 }
 
-func TestSyncRefusesWhenOfflineUnavailable(t *testing.T) {
+func TestSyncFallsBackToOnlineCache(t *testing.T) {
 	srv := fakeServer(t, false)
 	c := loggedInClient(t, srv)
 	cachePath := filepath.Join(t.TempDir(), "work.kdbx")
 
-	if _, err := Sync(t.Context(), c, srv.URL, SyncOptions{
+	res, err := Sync(t.Context(), c, srv.URL, SyncOptions{
 		CachePath: cachePath, Master: secret.New("m"), Now: time.Now(),
-	}); err == nil {
-		t.Fatal("expected sync to refuse when IsOfflineAvailable is false")
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
-		t.Error("no cache should be written when offline is unavailable")
+	if !res.Online || res.Entries != 7 || res.Attachments != 0 {
+		t.Fatalf("online=%v entries=%d attachments=%d", res.Online, res.Entries, res.Attachments)
+	}
+
+	f, err := os.Open(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	db := gokeepasslib.NewDatabase()
+	db.Credentials = gokeepasslib.NewPasswordCredentials("m")
+	if err := gokeepasslib.NewDecoder(f).Decode(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UnlockProtectedEntries(); err != nil {
+		t.Fatal(err)
+	}
+	mode := ""
+	for _, cd := range db.Content.Meta.CustomData {
+		if cd.Key == MetaMode {
+			mode = cd.Value
+		}
+	}
+	if mode != "online" {
+		t.Errorf("%s = %q, want online", MetaMode, mode)
+	}
+	for _, e := range allEntries(db) {
+		if e.GetPassword() != "" {
+			t.Fatalf("online cache holds a password for %q", e.GetTitle())
+		}
+		id := e.GetContent(fieldServerID)
+		pw, err := c.Password(t.Context(), id)
+		if err != nil {
+			t.Fatalf("password for %s: %v", id, err)
+		}
+		_ = pw // fetched on demand; the cache never holds it
 	}
 }
 
