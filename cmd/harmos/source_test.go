@@ -212,7 +212,7 @@ func TestAddPleasantSource(t *testing.T) {
 	cfgPath := filepath.Join(dir, "config.toml")
 	cache := filepath.Join(dir, "work.kdbx")
 	var out bytes.Buffer
-	if err := runAddPleasant(cfgPath, "work", "https://pps.invalid:10001", "svc", cache, "", false, &out); err != nil {
+	if err := runAddPleasant(cfgPath, "work", "https://pps.invalid:10001", "svc", cache, "", "", false, &out); err != nil {
 		t.Fatalf("add pleasant: %v", err)
 	}
 	cfg, err := config.Load(cfgPath)
@@ -232,7 +232,7 @@ func TestAddPleasantRequiresFields(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
 	var out bytes.Buffer
-	if err := runAddPleasant(cfgPath, "work", "", "svc", "/x", "", false, &out); err == nil {
+	if err := runAddPleasant(cfgPath, "work", "", "svc", "/x", "", "", false, &out); err == nil {
 		t.Fatal("a Pleasant add must require --url")
 	}
 }
@@ -242,7 +242,7 @@ func TestAddPleasantDefaultCache(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
 	cfgPath := filepath.Join(dir, "config.toml")
 	var out bytes.Buffer
-	if err := runAddPleasant(cfgPath, "work", "https://x.invalid", "u", "", "", false, &out); err != nil {
+	if err := runAddPleasant(cfgPath, "work", "https://x.invalid", "u", "", "", "", false, &out); err != nil {
 		t.Fatalf("add pleasant: %v", err)
 	}
 	cfg, err := config.Load(cfgPath)
@@ -262,7 +262,7 @@ func TestAddPleasantDefaultCacheNeedsName(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
 	var out bytes.Buffer
-	if err := runAddPleasant(cfgPath, "", "https://x.invalid", "u", "", "", false, &out); err == nil {
+	if err := runAddPleasant(cfgPath, "", "https://x.invalid", "u", "", "", "", false, &out); err == nil {
 		t.Fatal("defaulting the cache requires a --name")
 	}
 }

@@ -93,6 +93,10 @@ harmos add-source --type pps --name work \
   --url https://pps.example.internal --user alice --save-password
 harmos sync work
 
+# A server that enforces SAML SSO: sign in through a browser instead.
+harmos add-source --type pps --name work --url https://pps.example.internal --auth browser
+harmos sync work
+
 # Then browse in the TUI…
 harmos
 
@@ -125,6 +129,15 @@ screen that walks you through adding your first source.
   - Each **Pleasant cache** is additionally locked with an automatic,
     machine-local keyfile harmos generates on first sync (see [Security](#security)).
     There is nothing to configure — it just protects the cache at rest.
+
+### SAML SSO (browser sign-in)
+
+Servers that enforce SAML sign-in refuse the OAuth password grant. With
+`auth = "browser"`, `sync` opens a Chromium-based browser (Edge, Chrome,
+Chromium) on a throwaway profile; you sign in there (IdP, MFA), and harmos reads
+the server's session cookie over the DevTools protocol, closes the browser and
+deletes the profile. The session goes to the OS keyring and is reused until the
+server expires it; then the browser opens again. Firefox is not supported.
 
 ## Usage
 
@@ -313,6 +326,7 @@ type = "pps"
 url = "https://pps.example.internal"
 user = "alice"
 cache = "~/.local/share/harmos/work.kdbx"
+# auth = "browser"            # SAML SSO: sign in through a browser; no user needed
 
 [[source]]
 name = "personal"
@@ -328,6 +342,7 @@ writable = true               # opt in to editing; absent means read-only
 | --- | --- |
 | `HARMOS_MASTER` | the master password (skips the prompt/keyring) |
 | `HARMOS_NO_UPDATE_CHECK` | set to disable the background release check |
+| `HARMOS_BROWSER` | Chromium-based browser for `auth = "browser"` (default: first Edge/Chrome/Chromium found) |
 | `HARMOS_NERDFONT=0` | force the plain-Unicode fallback (no Nerd Font) |
 | `HARMOS_VERSION` / `HARMOS_INSTALL_DIR` | pin / place the installer's download |
 | `XDG_CONFIG_HOME` / `XDG_DATA_HOME` | config and cache locations |

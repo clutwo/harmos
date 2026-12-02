@@ -53,6 +53,17 @@ func FetchServer(source string) (secret.Secret, bool, error) { return get(server
 // ForgetServer deletes a Pleasant source's server login password.
 func ForgetServer(source string) error { return del(serverAccount(source)) }
 
+func sessionAccount(source string) string { return "session:" + source }
+
+// StoreSession saves a Pleasant source's browser (SAML) web session.
+func StoreSession(source string, s secret.Secret) error { return set(sessionAccount(source), s) }
+
+// FetchSession returns a Pleasant source's browser web session, if stored.
+func FetchSession(source string) (secret.Secret, bool, error) { return get(sessionAccount(source)) }
+
+// ForgetSession deletes a Pleasant source's browser web session.
+func ForgetSession(source string) error { return del(sessionAccount(source)) }
+
 func set(account string, pw secret.Secret) error {
 	return gokeyring.Set(service, account, pw.Reveal())
 }

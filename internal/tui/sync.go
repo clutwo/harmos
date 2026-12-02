@@ -40,7 +40,8 @@ func (m Model) startSync(p config.Source) (Model, tea.Cmd) {
 		return m, nil
 	}
 	server, ok, _ := keyring.FetchServer(p.Name)
-	if !ok {
+	browser := p.Auth == config.AuthBrowser
+	if !ok && !browser {
 		m.setStatusBad, m.setStatus = false, "no server password saved — press p to save it, then sync"
 		return m, nil
 	}
@@ -60,7 +61,19 @@ func (m Model) startSync(p config.Source) (Model, tea.Cmd) {
 			return syncDoneMsg{err: err}
 		}
 		c := pleasant.New(p.URL, pleasant.WithHTTPClient(hc))
-		if err := c.Login(context.Background(), p.User, server); err != nil {
+		if browser {
+			cached, _, _ := keyring.FetchSession(p.Name)
+			session, fresh, err := c.LoginBrowser(context.Background(), cached, func() {
+				ch <- syncProgressMsg{phase: "sign in in the browser window", total: -1}
+			})
+			if err != nil {
+				close(ch)
+				return syncDoneMsg{err: err}
+			}
+			if fresh {
+				_ = keyring.StoreSession(p.Name, session)
+			}
+		} else if err := c.Login(context.Background(), p.User, server); err != nil {
 			close(ch)
 			return syncDoneMsg{err: err}
 		}

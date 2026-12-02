@@ -30,11 +30,18 @@ func (m Model) openSavePassword(p config.Source) Model {
 		if _, ok, _ := keyring.FetchMaster(); !ok {
 			q = append(q, promptStep{"harmos master password", "master"})
 		}
-		q = append(q, promptStep{"server password for " + p.User, "server"})
+		if p.Auth != config.AuthBrowser {
+			q = append(q, promptStep{"server password for " + p.User, "server"})
+		}
 	} else {
 		q = append(q, promptStep{"password for " + p.Name, "kdbx"})
 	}
 	m.promptQueue = q
+	if len(q) == 0 { // browser-auth source with the master already saved
+		m.setMode = setList
+		m.setStatus = "nothing to save — " + p.Name + " signs in through the browser"
+		return m
+	}
 	return m.startPrompt()
 }
 

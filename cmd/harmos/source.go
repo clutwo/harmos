@@ -85,7 +85,7 @@ func runSources(configPath string, showHeaders bool, out io.Writer) error {
 
 func newAddSourceCmd() *cobra.Command {
 	var srcType, name, keyfile, configPath string
-	var url, user, cache, caBundle string
+	var url, user, cache, caBundle, auth string
 	var force, savePassword bool
 	cmd := &cobra.Command{
 		Use:     "add-source [path]",
@@ -120,7 +120,7 @@ func newAddSourceCmd() *cobra.Command {
 				if len(args) != 0 {
 					return fmt.Errorf("a Pleasant source takes no path; use --url/--user")
 				}
-				if err := runAddPleasant(configPath, name, url, user, cache, caBundle, force, out); err != nil {
+				if err := runAddPleasant(configPath, name, url, user, cache, caBundle, auth, force, out); err != nil {
 					return err
 				}
 				if savePassword {
@@ -139,6 +139,7 @@ func newAddSourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&user, "user", "", "pps: server username")
 	cmd.Flags().StringVar(&cache, "cache", "", "pps: local cache kdbx path (default: $XDG_DATA_HOME/harmos/<name>.kdbx)")
 	cmd.Flags().StringVar(&caBundle, "ca-bundle", "", "pps: CA bundle for a private CA")
+	cmd.Flags().StringVar(&auth, "auth", "", "pps: password (default) or browser (SAML SSO sign-in; --user not needed)")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing source of the same name without asking")
 	cmd.Flags().BoolVar(&savePassword, "save-password", false, "prompt for the password and store it in the OS keyring")
 	cmd.Flags().StringVar(&configPath, "config", "", "config file (default: $XDG_CONFIG_HOME/harmos/config.toml)")
@@ -194,13 +195,16 @@ func runAddSource(configPath, path, name, keyfile string, force bool, out io.Wri
 	return nil
 }
 
-func runAddPleasant(configPath, name, url, user, cache, caBundle string, force bool, out io.Writer) error {
+func runAddPleasant(configPath, name, url, user, cache, caBundle, auth string, force bool, out io.Writer) error {
 	cfgPath, err := configPathOrDefault(configPath)
 	if err != nil {
 		return err
 	}
-	if url == "" || user == "" {
-		return fmt.Errorf("a Pleasant source needs --url and --user")
+	if auth != "" && auth != config.AuthPassword && auth != config.AuthBrowser {
+		return fmt.Errorf("unknown --auth %q (want password or browser)", auth)
+	}
+	if url == "" || (user == "" && auth != config.AuthBrowser) {
+		return fmt.Errorf("a Pleasant source needs --url and --user (or --auth browser)")
 	}
 	cacheDefaulted := cache == ""
 	if cacheDefaulted {
@@ -241,13 +245,18 @@ func runAddPleasant(configPath, name, url, user, cache, caBundle string, force b
 	if err != nil || !proceed {
 		return err
 	}
-	verb, err := config.WritePleasantSource(cfgPath, name, url, user, cachePath, caBundle, overwrite)
+	verb, err := config.WritePleasantSource(cfgPath, name, url, user, cachePath, caBundle, auth, overwrite)
 	if err != nil {
 		return err
 	}
 	emitf(out, "%s pps source %q\n", verb, name)
 	emitf(out, "  url      %s\n", url)
-	emitf(out, "  user     %s\n", user)
+	if user != "" {
+		emitf(out, "  user     %s\n", user)
+	}
+	if auth == config.AuthBrowser {
+		emitf(out, "  auth     browser (sign in through a browser on sync)\n")
+	}
 	cacheLine := cachePath
 	if cacheDefaulted {
 		cacheLine += "  (default location)"

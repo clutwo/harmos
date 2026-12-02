@@ -138,3 +138,14 @@ func TestDanglingDefaultIsIgnored(t *testing.T) {
 		t.Errorf("dangling default should be cleared, got %q", cfg.Default)
 	}
 }
+
+func TestBrowserAuthNeedsNoUser(t *testing.T) {
+	ok := writeConfig(t, "[[source]]\nname = \"w\"\ntype = \"pleasant\"\nurl = \"https://x\"\ncache = \"/c.kdbx\"\nauth = \"browser\"\n")
+	if _, err := Load(ok); err != nil {
+		t.Fatalf("browser auth without user: %v", err)
+	}
+	bad := writeConfig(t, "[[source]]\nname = \"w\"\ntype = \"pleasant\"\nurl = \"https://x\"\ncache = \"/c.kdbx\"\nauth = \"saml\"\n")
+	if _, err := Load(bad); err == nil {
+		t.Fatal("unknown auth accepted")
+	}
+}

@@ -96,7 +96,7 @@ func TestSettingsSyncNeedsCredentials(t *testing.T) {
 	t.Setenv("HARMOS_MASTER", "")
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
-	if _, err := config.WritePleasantSource(cfgPath, "work", "https://x.invalid", "u", filepath.Join(dir, "w.kdbx"), "", false); err != nil {
+	if _, err := config.WritePleasantSource(cfgPath, "work", "https://x.invalid", "u", filepath.Join(dir, "w.kdbx"), "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	m := up(New(nil, nil, cfgPath, 30*time.Second), tea.WindowSizeMsg{Width: 80, Height: 18})
@@ -191,7 +191,7 @@ func TestSettingsSourceStatus(t *testing.T) {
 	if _, err := config.WriteKdbxSource(cfgPath, "own", "/data/own.kdbx", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := config.WritePleasantSource(cfgPath, "acme", "https://x.invalid", "u", cache, "", false); err != nil {
+	if _, err := config.WritePleasantSource(cfgPath, "acme", "https://x.invalid", "u", cache, "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	m := up(New(nil, nil, cfgPath, 30*time.Second), tea.WindowSizeMsg{Width: 120, Height: 16})

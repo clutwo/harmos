@@ -123,6 +123,9 @@ func resolveServerPass(p config.Source) (secret.Secret, bool, error) {
 
 func syncOne(ctx context.Context, p config.Source, master secret.Secret, savePassword bool, out io.Writer) error {
 	emitf(out, "%s (%s):\n", p.Name, p.URL)
+	if p.Auth == config.AuthBrowser {
+		return syncBrowser(ctx, p, master, savePassword, out)
+	}
 
 	serverPass, fromKeyring, err := resolveServerPass(p)
 	if err != nil {
@@ -149,6 +152,59 @@ func syncOne(ctx context.Context, p config.Source, master secret.Secret, savePas
 		}
 	}
 
+	if err := syncCache(ctx, c, p, master, out); err != nil {
+		return err
+	}
+
+	if savePassword {
+		if err := keyring.StoreMaster(master); err != nil {
+			emitf(out, "  warning: could not save the master to the keyring: %v\n", err)
+		}
+		if err := keyring.StoreServer(p.Name, serverPass); err != nil {
+			emitf(out, "  warning: could not save the server password: %v\n", err)
+		} else {
+			emitf(out, "  saved passwords to the keyring\n")
+		}
+	}
+	return nil
+}
+
+// syncBrowser logs a browser-auth source in through its saved web session, or
+// a browser SAML sign-in when that has expired, then syncs. The session is kept
+// in the keyring (it expires server-side, so saving it is always on).
+func syncBrowser(ctx context.Context, p config.Source, master secret.Secret, savePassword bool, out io.Writer) error {
+	hc, err := pleasant.NewHTTPClient(p.CABundle)
+	if err != nil {
+		return err
+	}
+	c := pleasant.New(p.URL, pleasant.WithHTTPClient(hc))
+	cached, _, _ := keyring.FetchSession(p.Name)
+	session, fresh, err := c.LoginBrowser(ctx, cached, func() {
+		emitf(out, "  sign in in the browser window (waiting up to %s)…\n", pleasant.BrowserLoginTimeout)
+	})
+	if err != nil {
+		return err
+	}
+	if fresh {
+		if err := keyring.StoreSession(p.Name, session); err != nil {
+			emitf(out, "  warning: could not save the web session: %v\n", err)
+		}
+	}
+	if err := syncCache(ctx, c, p, master, out); err != nil {
+		return err
+	}
+	if savePassword {
+		if err := keyring.StoreMaster(master); err != nil {
+			emitf(out, "  warning: could not save the master to the keyring: %v\n", err)
+		} else {
+			emitf(out, "  saved the master password to the keyring\n")
+		}
+	}
+	return nil
+}
+
+// syncCache pulls the offline package with a logged-in client into p's cache.
+func syncCache(ctx context.Context, c *pleasant.Client, p config.Source, master secret.Secret, out io.Writer) error {
 	keyfile, err := config.DefaultCacheKeyfilePath(p.Name)
 	if err != nil {
 		return err
@@ -168,17 +224,6 @@ func syncOne(ctx context.Context, p config.Source, master secret.Secret, savePas
 	rep.endLine() // finish any open progress line before the result/error
 	if err != nil {
 		return err
-	}
-
-	if savePassword {
-		if err := keyring.StoreMaster(master); err != nil {
-			emitf(out, "  warning: could not save the master to the keyring: %v\n", err)
-		}
-		if err := keyring.StoreServer(p.Name, serverPass); err != nil {
-			emitf(out, "  warning: could not save the server password: %v\n", err)
-		} else {
-			emitf(out, "  saved passwords to the keyring\n")
-		}
 	}
 
 	emitf(out, "  synced %d entries, %d folders, %d attachments → %s (expiry %s)\n",

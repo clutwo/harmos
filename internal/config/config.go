@@ -33,6 +33,12 @@ const (
 	Kdbx Type = "kdbx"
 )
 
+// Pleasant auth methods.
+const (
+	AuthPassword = "password"
+	AuthBrowser  = "browser"
+)
+
 // Duration wraps time.Duration so TOML can carry it as a string like "30s".
 type Duration struct{ time.Duration }
 
@@ -58,6 +64,9 @@ type Source struct {
 	User     string `toml:"user"`
 	Cache    string `toml:"cache"`
 	CABundle string `toml:"ca_bundle"`
+	// Auth is "password" (OAuth password grant, the default) or "browser"
+	// (sign in through a browser, for servers that enforce SAML SSO).
+	Auth string `toml:"auth"`
 
 	// kdbx only:
 	Path    string `toml:"path"`
@@ -157,8 +166,11 @@ func (c *Config) normalizeAndValidate() error {
 
 		switch p.Type {
 		case Pleasant:
-			if p.URL == "" || p.User == "" || p.Cache == "" {
+			if p.URL == "" || p.Cache == "" || (p.User == "" && p.Auth != AuthBrowser) {
 				return fmt.Errorf("pleasant source %q needs url, user, and cache", p.Name)
+			}
+			if p.Auth != "" && p.Auth != AuthPassword && p.Auth != AuthBrowser {
+				return fmt.Errorf("pleasant source %q has unknown auth %q (want %q or %q)", p.Name, p.Auth, AuthPassword, AuthBrowser)
 			}
 		case Kdbx:
 			if p.Path == "" {

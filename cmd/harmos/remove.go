@@ -187,6 +187,9 @@ func runRemovePassword(configPath, spec string, out io.Writer) error {
 			if err := keyring.ForgetServer(name); err != nil {
 				return err
 			}
+			if err := keyring.ForgetSession(name); err != nil {
+				return err
+			}
 			emitf(out, "removed %q's saved server password from the keyring\n", name)
 			if !masterDone {
 				if err := keyring.ForgetMaster(); err != nil {

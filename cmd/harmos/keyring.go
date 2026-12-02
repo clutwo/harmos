@@ -29,6 +29,9 @@ func newSavePasswordCmd() *cobra.Command {
 			if p == nil {
 				return fmt.Errorf("no source named %q", args[0])
 			}
+			if p.Type == config.Pleasant && p.Auth == config.AuthBrowser {
+				return saveMaster(cmd.OutOrStdout())
+			}
 			if p.Type == config.Pleasant {
 				return savePleasantPasswords(args[0], p.User, cmd.OutOrStdout())
 			}

@@ -26,7 +26,10 @@ type Client struct {
 	apiVer string
 	http   *http.Client
 	token  secret.Secret
+	cookie secret.Secret // web session from LoginBrowser; used instead of token
 }
+
+func (c *Client) loggedIn() bool { return !c.token.IsZero() || !c.cookie.IsZero() }
 
 // Option configures a Client.
 type Option func(*Client)
@@ -157,7 +160,7 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 // OfflinePackage streams the package to w. If onProgress is non-nil it is called
 // with (bytes so far, total) during and once at the end; total is -1 if unknown.
 func (c *Client) OfflinePackage(ctx context.Context, comment string, w io.Writer, onProgress func(done, total int64)) (int64, error) {
-	if c.token.IsZero() {
+	if !c.loggedIn() {
 		return 0, fmt.Errorf("not logged in")
 	}
 	body, err := json.Marshal(map[string]string{"Comment": comment})
@@ -191,7 +194,7 @@ func (c *Client) OfflinePackage(ctx context.Context, comment string, w io.Writer
 
 // getJSON does an authenticated GET on an API path and decodes JSON into out.
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {
-	if c.token.IsZero() {
+	if !c.loggedIn() {
 		return fmt.Errorf("not logged in")
 	}
 	req, err := c.authRequest(ctx, http.MethodGet, path, nil)
@@ -214,6 +217,10 @@ func (c *Client) authRequest(ctx context.Context, method, path string, body io.R
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return nil, err
+	}
+	if !c.cookie.IsZero() {
+		req.Header.Set("Cookie", c.cookie.Reveal())
+		return req, nil
 	}
 	// Both bare and "Bearer" forms are accepted (M1 FINDINGS); use the
 	// conventional Bearer.

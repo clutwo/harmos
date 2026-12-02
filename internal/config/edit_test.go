@@ -83,7 +83,7 @@ func TestWriteRemoveSource(t *testing.T) {
 	}
 
 	// add a second source, then remove the first
-	if _, err := WritePleasantSource(path, "work", "https://x.invalid", "u", filepath.Join(dir, "w.kdbx"), "", false); err != nil {
+	if _, err := WritePleasantSource(path, "work", "https://x.invalid", "u", filepath.Join(dir, "w.kdbx"), "", "", false); err != nil {
 		t.Fatalf("write pleasant: %v", err)
 	}
 	remaining, err := RemoveSource(path, "own")

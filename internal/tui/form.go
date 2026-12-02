@@ -53,7 +53,7 @@ func buildSourceForm(isPps, editing bool, pref map[string]string, width int) for
 	if isPps {
 		fields = append(fields,
 			textField("url", "URL", "https://pps.example:10001", get("url")).withValidation(required("url")),
-			textField("user", "User", "service account", get("user")).withValidation(required("user")),
+			textField("user", "User", "service account (empty for browser auth)", get("user")),
 			textField("cache", "Cache", "default: $XDG_DATA_HOME/harmos/<name>.kdbx", get("cache")),
 			textField("ca", "CA bundle", "optional CA bundle", get("ca")),
 		)
@@ -140,7 +140,7 @@ func (m Model) submitForm() Model {
 		}
 		url, user := m.form.Value("url"), m.form.Value("user")
 		verb, err = m.writeSource(name, func(overwrite bool) (string, error) {
-			return config.WritePleasantSource(m.configPath, name, url, user, cache, ca, overwrite)
+			return config.WritePleasantSource(m.configPath, name, url, user, cache, ca, "", overwrite)
 		})
 	} else {
 		path, perr := config.AbsPath(m.form.Value("path"))

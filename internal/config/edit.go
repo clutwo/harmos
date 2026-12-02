@@ -127,11 +127,11 @@ func WriteKdbxSource(path, name, kdbxPath, keyfile string, overwrite bool) (stri
 }
 
 // WritePleasantSource is WriteKdbxSource for a Pleasant source.
-func WritePleasantSource(path, name, url, user, cache, caBundle string, overwrite bool) (string, error) {
+func WritePleasantSource(path, name, url, user, cache, caBundle, auth string, overwrite bool) (string, error) {
 	if err := ValidSourceName(name); err != nil {
 		return "", err
 	}
-	return upsert(path, name, buildPleasantBlock(name, url, user, cache, caBundle), overwrite)
+	return upsert(path, name, buildPleasantBlock(name, url, user, cache, caBundle, auth), overwrite)
 }
 
 // ValidSourceName rejects a name that would break something downstream.
@@ -377,13 +377,18 @@ func buildKdbxBlock(name, path, keyfile string) string {
 	return b.String()
 }
 
-func buildPleasantBlock(name, url, user, cache, caBundle string) string {
+func buildPleasantBlock(name, url, user, cache, caBundle, auth string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[[source]]\n")
 	fmt.Fprintf(&b, "name = %q\n", name)
 	fmt.Fprintf(&b, "type = %q\n", string(Pleasant))
 	fmt.Fprintf(&b, "url = %q\n", url)
-	fmt.Fprintf(&b, "user = %q\n", user)
+	if user != "" {
+		fmt.Fprintf(&b, "user = %q\n", user)
+	}
+	if auth != "" && auth != AuthPassword {
+		fmt.Fprintf(&b, "auth = %q\n", auth)
+	}
 	fmt.Fprintf(&b, "cache = %q\n", cache)
 	if caBundle != "" {
 		fmt.Fprintf(&b, "ca_bundle = %q\n", caBundle)
